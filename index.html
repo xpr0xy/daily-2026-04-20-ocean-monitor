@@ -1,0 +1,989 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>OCEAN ARRAY — Hydrophone Station Delta</title>
+<style>
+  :root {
+    --bg: #050a0e;
+    --teal: #1a5c5a;
+    --teal-dim: #0d3a38;
+    --cyan: #3ec8b8;
+    --cyan-dim: #1e8a80;
+    --amber: #d4970a;
+    --red: #a01a2a;
+    --text: #b0c4cc;
+    --text-dim: #5a6e77;
+    --mono: 'Courier New', monospace;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--mono);
+    overflow: hidden;
+    height: 100vh;
+    width: 100vw;
+  }
+
+  #container {
+    position: relative;
+    width: 100%;
+    height: 100%;
+  }
+
+  #main-canvas {
+    position: absolute;
+    top: 0; left: 0;
+    width: 100%; height: 100%;
+  }
+
+  #overlay-canvas {
+    position: absolute;
+    top: 0; left: 0;
+    width: 100%; height: 100%;
+    pointer-events: none;
+  }
+
+  #hud {
+    position: absolute;
+    top: 12px; left: 12px;
+    background: rgba(5, 10, 14, 0.85);
+    border: 1px solid var(--teal-dim);
+    border-radius: 2px;
+    padding: 10px 14px;
+    font-size: clamp(10px, 1.2vw, 13px);
+    line-height: 1.6;
+    backdrop-filter: blur(4px);
+    z-index: 10;
+    min-width: 200px;
+  }
+
+  #hud h1 {
+    font-size: clamp(12px, 1.4vw, 15px);
+    color: var(--cyan);
+    margin-bottom: 6px;
+    letter-spacing: 0.15em;
+  }
+
+  #hud .status-row {
+    display: flex;
+    justify-content: space-between;
+    margin: 2px 0;
+  }
+
+  .label { color: var(--text-dim); }
+  .value { color: var(--cyan); }
+  .value.amber { color: var(--amber); }
+  .value.red { color: var(--red); }
+
+  #hud .divider {
+    border-top: 1px solid var(--teal-dim);
+    margin: 6px 0;
+  }
+
+  .led {
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    margin-right: 4px;
+    vertical-align: middle;
+  }
+
+  .led-green {
+    background: #00cc66;
+    box-shadow: 0 0 4px #00cc66;
+    animation: pulse-green 2.5s ease-in-out infinite;
+  }
+
+  .led-amber {
+    background: var(--amber);
+    box-shadow: 0 0 4px var(--amber);
+    animation: pulse-amber 1.2s ease-in-out infinite;
+  }
+
+  @keyframes pulse-green {
+    0%, 100% { opacity: 1; box-shadow: 0 0 4px #00cc66; }
+    50% { opacity: 0.7; box-shadow: 0 0 8px #00cc66; }
+  }
+
+  @keyframes pulse-amber {
+    0%, 100% { opacity: 1; box-shadow: 0 0 4px var(--amber); }
+    50% { opacity: 0.6; box-shadow: 0 0 6px var(--amber); }
+  }
+
+  /* Corner brackets */
+  #hud::before {
+    content: '';
+    position: absolute;
+    top: -1px; left: -1px;
+    width: 12px; height: 12px;
+    border-top: 2px solid var(--cyan);
+    border-left: 2px solid var(--cyan);
+  }
+
+  #hud::after {
+    content: '';
+    position: absolute;
+    bottom: -1px; right: -1px;
+    width: 12px; height: 12px;
+    border-bottom: 2px solid var(--cyan);
+    border-right: 2px solid var(--cyan);
+  }
+
+  /* Waterfall display */
+  #waterfall-container {
+    position: absolute;
+    bottom: 12px;
+    right: 12px;
+    background: rgba(5, 10, 14, 0.85);
+    border: 1px solid var(--teal-dim);
+    border-radius: 2px;
+    padding: 8px;
+    z-index: 10;
+    backdrop-filter: blur(4px);
+  }
+
+  #waterfall-container h3 {
+    font-size: 10px;
+    color: var(--text-dim);
+    letter-spacing: 0.1em;
+    margin-bottom: 4px;
+    text-transform: uppercase;
+  }
+
+  #waterfall-canvas {
+    display: block;
+    border: 1px solid var(--teal-dim);
+  }
+
+  /* Controls */
+  #controls {
+    position: absolute;
+    bottom: 12px;
+    left: 12px;
+    z-index: 10;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .btn {
+    background: rgba(5, 10, 14, 0.85);
+    border: 1px solid var(--teal-dim);
+    border-radius: 2px;
+    color: var(--cyan);
+    font-family: var(--mono);
+    font-size: 11px;
+    padding: 8px 16px;
+    cursor: pointer;
+    min-height: 44px;
+    min-width: 44px;
+    transition: border-color 0.2s, background 0.2s;
+    letter-spacing: 0.05em;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .btn:hover, .btn:focus-visible {
+    border-color: var(--cyan);
+    background: rgba(20, 40, 40, 0.8);
+    outline: none;
+  }
+
+  .btn.active {
+    border-color: var(--cyan);
+    background: rgba(62, 200, 184, 0.1);
+    box-shadow: 0 0 8px rgba(62, 200, 184, 0.2);
+  }
+
+  .btn .status-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--text-dim);
+  }
+
+  .btn.active .status-dot {
+    background: var(--cyan);
+    box-shadow: 0 0 4px var(--cyan);
+    animation: pulse-green 2s ease-in-out infinite;
+  }
+
+  /* Scroller bar */
+  #scroller {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    height: 22px;
+    background: linear-gradient(transparent, rgba(5, 10, 14, 0.95));
+    overflow: hidden;
+    z-index: 11;
+    display: flex;
+    align-items: center;
+  }
+
+  #scroller-text {
+    color: var(--cyan-dim);
+    font-size: 10px;
+    white-space: nowrap;
+    animation: scroll-text 60s linear infinite;
+    padding-left: 100%;
+  }
+
+  @keyframes scroll-text {
+    from { transform: translateX(0); }
+    to { transform: translateX(-50%); }
+  }
+
+  /* CRT scanlines */
+  #crt-overlay {
+    position: absolute;
+    top: 0; left: 0;
+    width: 100%; height: 100%;
+    pointer-events: none;
+    z-index: 5;
+    background: 
+      repeating-linear-gradient(
+        to bottom,
+        transparent,
+        transparent 3px,
+        rgba(0, 0, 0, 0.12) 3px,
+        rgba(0, 0, 0, 0.12) 4px
+      ),
+      radial-gradient(ellipse at center, transparent 50%, rgba(0, 0, 0, 0.5) 100%);
+  }
+
+  /* Vignette overlay */
+  #vignette-overlay {
+    position: absolute;
+    top: 0; left: 0;
+    width: 100%; height: 100%;
+    pointer-events: none;
+    z-index: 4;
+    background: radial-gradient(ellipse at center, transparent 60%, rgba(0, 0, 0, 0.6) 100%);
+  }
+
+  /* Mobile responsive */
+  @media (max-width: 768px) {
+    #hud {
+      top: 8px;
+      left: 8px;
+      right: 8px;
+      padding: 8px 10px;
+      font-size: 10px;
+    }
+
+    #waterfall-container {
+      bottom: 36px;
+      right: 8px;
+      left: 8px;
+    }
+
+    #controls {
+      left: 50%;
+      transform: translateX(-50%);
+      flex-direction: row;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+
+    .btn {
+      min-height: 44px;
+      min-width: 44px;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+</style>
+</head>
+<body>
+<div id="container">
+  <canvas id="main-canvas"></canvas>
+  <canvas id="overlay-canvas"></canvas>
+  <div id="vignette-overlay"></div>
+  <div id="crt-overlay"></div>
+
+  <div id="hud">
+    <h1>◆ OCEAN ARRAY</h1>
+    <div class="status-row">
+      <span class="label">STATUS</span>
+      <span><span class="led led-green"></span><span class="value">NOMINAL</span></span>
+    </div>
+    <div class="divider"></div>
+    <div class="status-row">
+      <span class="label">STATION</span>
+      <span class="value">DELTA-7</span>
+    </div>
+    <div class="status-row">
+      <span class="label">LAT/LON</span>
+      <span class="value">47.60°N 122.33°W</span>
+    </div>
+    <div class="status-row">
+      <span class="label">DEPTH</span>
+      <span class="value">2,840m</span>
+    </div>
+    <div class="divider"></div>
+    <div class="status-row">
+      <span class="label">HYDROPHONES</span>
+      <span class="value" id="hydro-count">12/12</span>
+    </div>
+    <div class="status-row">
+      <span class="label">NOISE FLOOR</span>
+      <span class="value" id="noise-floor">-94.2 dB</span>
+    </div>
+    <div class="status-row">
+      <span class="label">SIGNS</span>
+      <span class="value amber" id="signal-count">3</span>
+    </div>
+    <div class="divider"></div>
+    <div class="status-row">
+      <span class="label">UTC</span>
+      <span class="value" id="clock">--:--:--</span>
+    </div>
+  </div>
+
+  <div id="waterfall-container">
+    <h3>SPECTROGRAM — 0.1–4kHz</h3>
+    <canvas id="waterfall-canvas" width="400" height="120"></canvas>
+  </div>
+
+  <div id="controls">
+    <button class="btn" id="btn-audio">
+      <span class="status-dot"></span> AUDIO
+    </button>
+    <button class="btn" id="btn-calm">
+      <span class="status-dot"></span> CALM MODE
+    </button>
+  </div>
+
+  <div id="scroller">
+    <div id="scroller-text">
+      ██ STATION DELTA-7 — PACIFIC NORTHWEST HYDROPHONE ARRAY — 12 CHANNEL SEABED NETWORK — SAMPLING RATE 96kHz — NOAA MONITORING PROTOCOL ──────────── ARRAY DEPLOYED 2024-03-15 ──────────── LAST MAINTENANCE 2026-01-22 ──────────── SEISMIC BASELINE QUIET ──────────── CETACEAN ACTIVITY DETECTED: FIN WHALE 20Hz PATTERN ──────────── AMBIENT TEMP 3.2°C AT 2840m DEPTH ──────────── PRESSURE 287.4 ATM ──────────── CURRENT VELOCITY 0.08m/s NNW ──────────── ACOUSTIC PROPAGATION NORMAL ──────────── DATA STREAM ACTIVE ──────────── ██
+    </div>
+  </div>
+</div>
+
+<script>
+(function() {
+  'use strict';
+
+  // ─── Setup ────────────────────────────────────────────────────
+  const mainCanvas = document.getElementById('main-canvas');
+  const mainCtx = mainCanvas.getContext('2d');
+  const overlayCanvas = document.getElementById('overlay-canvas');
+  const overlayCtx = overlayCanvas.getContext('2d');
+  const wfCanvas = document.getElementById('waterfall-canvas');
+  const wfCtx = wfCanvas.getContext('2d');
+
+  function resizeCanvases() {
+    pixelDensity();
+    mainCanvas.width = window.innerWidth;
+    mainCanvas.height = window.innerHeight;
+    overlayCanvas.width = window.innerWidth;
+    overlayCanvas.height = window.innerHeight;
+  }
+
+  function pixelDensity() {
+    // Manual pixel density control — avoids retina overload
+  }
+
+  window.addEventListener('resize', resizeCanvases);
+  resizeCanvases();
+
+  // ─── Ocean Wave System ───────────────────────────────────────
+  // Layered sine superposition for ocean surface
+  const waveLayers = [];
+
+  // Pre-compute wave layer parameters
+  function initWaveLayers() {
+    waveLayers.length = 0;
+    const configs = [
+      // { baseY: fraction of height, freqs, amps, phases, speed, parallax, color }
+      { baseY: 0.45, freqs: [0.003, 0.008, 0.002, 0.012], amps: [8, 4, 12, 3], speed: 0.0008, parallax: 0.2 },
+      { baseY: 0.48, freqs: [0.005, 0.009, 0.004, 0.015], amps: [6, 8, 5, 4], speed: 0.0012, parallax: 0.3 },
+      { baseY: 0.52, freqs: [0.006, 0.003, 0.011, 0.007], amps: [10, 12, 6, 8], speed: 0.0015, parallax: 0.4 },
+      { baseY: 0.57, freqs: [0.004, 0.010, 0.007, 0.002], amps: [14, 6, 10, 15], speed: 0.002, parallax: 0.55 },
+      { baseY: 0.63, freqs: [0.008, 0.005, 0.003, 0.009], amps: [18, 14, 20, 10], speed: 0.0025, parallax: 0.7 },
+      { baseY: 0.70, freqs: [0.006, 0.012, 0.008, 0.004], amps: [22, 16, 12, 24], speed: 0.003, parallax: 0.85 },
+    ];
+
+    for (let i = 0; i < configs.length; i++) {
+      const c = configs[i];
+      waveLayers.push({
+        ...c,
+        phases: c.freqs.map((f, j) => Math.random() * Math.PI * 2),
+        color: waveColorForLayer(i),
+      });
+    }
+  }
+
+  function waveColorForLayer(idx) {
+    // Deep water layers: dark teal gradient by depth
+    const baseColors = [
+      [10, 40, 50],    // farthest, muted
+      [12, 55, 65],
+      [14, 70, 80],
+      [16, 85, 92],
+      [20, 100, 105],
+      [24, 120, 118],  // closest, brightest
+    ];
+    return baseColors[idx] || [20, 100, 100];
+  }
+
+  function waveYAtX(x, layer, time) {
+    let y = layer.baseY * window.innerHeight;
+    const h = window.innerHeight;
+    for (let j = 0; j < layer.freqs.length; j++) {
+      const phase = layer.phases[j] + time * layer.speed + j * 0.5;
+      y += Math.sin(x * layer.freqs[j] + phase) * layer.amps[j];
+    }
+    return y;
+  }
+
+  let waveTime = 0;
+
+  // ─── Sonar Waterfall ─────────────────────────────────────────
+  let wfImageData = null;
+
+  // ─── Sonar Waterfall ─────────────────────────────────────────
+  // Use ImageData for pixel-level operations — 100x faster than fillRect
+  const WF_W = 400, WF_H = 120;
+  // Shift buffer: each row is a time slice, newest at right
+  let wfData = new Float32Array(WF_W * WF_H);
+
+  function initWaterfallImageData() {
+    wfImageData = wfCtx.createImageData(WF_W, WF_H);
+    for (let i = 0; i < wfImageData.data.length; i++) wfImageData.data[i] = 0;
+  }
+
+  function updateWaterfall() {
+    // Shift columns left (oldest data drops off left edge)
+    for (let y = 0; y < WF_H; y++) {
+      for (let x = 0; x < WF_W - 1; x++) {
+        wfData[y * WF_W + x] = wfData[y * WF_W + x + 1];
+      }
+    }
+
+    // Generate new column with realistic acoustic profiles
+    const t = performance.now() * 0.001;
+    for (let y = 0; y < WF_H; y++) {
+      // Map Y position to frequency (low freq at bottom, high at top)
+      const freq = (y / WF_H) * 4000; // 0-4kHz
+      let val = 0;
+
+      // Ocean ambient noise (inverse frequency — more energy at low freq)
+      val += (1 / ( freq / 100 + 1)) * SmoothNoise(t * 1.5 + y * 0.1) * 0.4;
+
+      // Whale song band (15-200 Hz — bottom rows)
+      if (y < WF_H * 0.15) {
+        val += Math.sin(t * 1.8 + y * 0.3) * Math.exp(-Math.pow((freq - 80) / 40, 2)) * 0.6;
+        val += Math.sin(t * 0.5 + y * 0.5) * Math.exp(-Math.pow((freq - 160) / 30, 2)) * 0.3;
+      }
+
+      // Ship noise (20-200hz, rhythmic)
+      if (y < WF_H * 0.12) {
+        val += Math.sin(t * 0.3) * 0.15 * (1 - freq / 200);
+      }
+
+      // Random transient signals
+      if (Math.random() < 0.002) val += Math.random() * 0.7;
+      
+      // Background thermal noise
+      val += Math.random() * 0.05;
+
+      wfData[y * WF_W + WF_W - 1] = Math.max(0, Math.min(1, val));
+    }
+
+    // Fade old data (decay) — this replaces fillRect approach
+    for (let i = 0; i < wfData.length; i++) {
+      wfData[i] *= 0.995;
+    }
+
+    // Render to ImageData
+    const data = wfImageData.data;
+    for (let i = 0; i < WF_W * WF_H; i++) {
+      const v = wfData[i];
+      const idx = i * 4;
+      // Teal-green heatmap mapping
+      data[idx]     = Math.floor(v * v * 40);      // R (warm highlight)
+      data[idx + 1] = Math.floor(30 + v * 170);    // G (main color)
+      data[idx + 2] = Math.floor(50 + v * 120);    // B (cool tone)
+      data[idx + 3] = v > 0.08 ? 255 : 0;          // A (threshold)
+    }
+
+    // Clear canvas and put fresh image
+    wfCtx.fillStyle = '#050a0e';
+    wfCtx.fillRect(0, 0, WF_W, WF_H);
+    wfCtx.putImageData(wfImageData, 0, 0);
+
+    // Grid overlay
+    wfCtx.strokeStyle = 'rgba(62, 200, 184, 0.06)';
+    wfCtx.lineWidth = 0.5;
+    for (let y = 0; y < WF_H; y += WF_H / 4) {
+      wfCtx.beginPath();
+      wfCtx.moveTo(0, y);
+      wfCtx.lineTo(WF_W, y);
+      wfCtx.stroke();
+    }
+  }
+
+  // ─── Stars ────────────────────────────────────────────────────
+  const stars = [];
+  function initStars() {
+    stars.length = 0;
+    for (let i = 0; i < 180; i++) {
+      stars.push({
+        x: Math.random() * window.innerWidth,
+        y: Math.random() * window.innerHeight * 0.4,
+        size: Math.random() * 1.2 + 0.3,
+        twinkleSpeed: Math.random() * 0.02 + 0.005,
+        phase: Math.random() * Math.PI * 2,
+      });
+    }
+  }
+
+  // ─── Moon/Reflection ─────────────────────────────────────────
+  // ─── Ambient Audio Engine ─────────────────────────────────────
+  let audioCtx = null;
+  let audioEnabled = false;
+  let masterGain = null;
+  let droneOscillators = [];
+  let whaleOsc = null;
+  let bubbleInterval = null;
+
+  function initAudio() {
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    masterGain = audioCtx.createGain();
+    masterGain.gain.value = 0;
+
+    // Master filter
+    const masterLP = audioCtx.createBiquadFilter();
+    masterLP.type = 'lowpass';
+    masterLP.frequency.value = 600;
+
+    masterGain.connect(masterLP);
+    masterLP.connect(audioCtx.destination);
+
+    // Sub bass drone cluster
+    const droneFreqs = [38, 48, 57, 68, 82];
+    const droneGains = [0.12, 0.08, 0.06, 0.05, 0.04];
+    const droneTypes = ['sine', 'sine', 'triangle', 'sine', 'sine'];
+
+    for (let i = 0; i < droneFreqs.length; i++) {
+      const osc = audioCtx.createOscillator();
+      osc.type = droneTypes[i];
+      osc.frequency.value = droneFreqs[i];
+
+      const gain = audioCtx.createGain();
+      gain.gain.value = droneGains[i];
+
+      const filter = audioCtx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = 200;
+
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(masterGain);
+      osc.start();
+
+      droneOscillators.push({ osc, gain, filter, freq: droneFreqs[i], lfo: null });
+    }
+
+    // LFO for gentle filter sweep on drone 0
+    const lfo1 = audioCtx.createOscillator();
+    lfo1.frequency.value = 0.03;
+    const lfoGain1 = audioCtx.createGain();
+    lfoGain1.gain.value = 50;
+    lfo1.connect(lfoGain1);
+    lfoGain1.connect(droneOscillators[0].filter.frequency);
+    lfo1.start();
+    droneOscillators[0].lfo = lfo1;
+
+    // LFO for freq drift on drone 2
+    const lfo2 = audioCtx.createOscillator();
+    lfo2.frequency.value = 0.02;
+    const lfoGain2 = audioCtx.createGain();
+    lfoGain2.gain.value = 2;
+    lfo2.connect(lfoGain2);
+    lfoGain2.connect(droneOscillators[2].osc.frequency);
+    lfo2.start();
+
+    // Whale-like tone (low freq, periodic)
+    whaleOsc = audioCtx.createOscillator();
+    whaleOsc.type = 'sine';
+    whaleOsc.frequency.value = 160;
+    const whaleGain = audioCtx.createGain();
+    whaleGain.gain.value = 0;
+    const whaleLP = audioCtx.createBiquadFilter();
+    whaleLP.type = 'lowpass';
+    whaleLP.frequency.value = 300;
+    whaleOsc.connect(whaleLP);
+    whaleLP.connect(whaleGain);
+    whaleGain.connect(masterGain);
+    whaleOsc.start();
+
+    // Whale song pattern — periodic sweeps
+    function whaleSong() {
+      const now = audioCtx.currentTime;
+      const sweepDuration = 2 + Math.random() * 3;
+      const startFreq = 80 + Math.random() * 40;
+      const endFreq = 60 + Math.random() * 20;
+
+      whaleOsc.frequency.setValueAtTime(startFreq, now);
+      whaleOsc.frequency.linearRampToValueAtTime(endFreq, now + sweepDuration);
+      whaleGain.gain.linearRampToValueAtTime(0.06, now + 0.2);
+      whaleGain.gain.linearRampToValueAtTime(0.02, now + sweepDuration * 0.6);
+      whaleGain.gain.linearRampToValueAtTime(0, now + sweepDuration);
+    }
+
+    whaleOsc.whaleInterval = setInterval(whaleSong, 5000 + Math.random() * 8000);
+    whaleSong(); // initial call
+
+    // Bubble sounds — periodic filtered noise bursts
+    function makeBubble() {
+      const dur = 0.05 + Math.random() * 0.15;
+      const buf = audioCtx.createBuffer(1, audioCtx.sampleRate * dur, audioCtx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < data.length; i++) {
+        data[i] = (Math.random() * 2 - 1) * (1 - i / data.length);
+      }
+      const src = audioCtx.createBufferSource();
+      src.buffer = buf;
+      const bp = audioCtx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = 1500 + Math.random() * 3000;
+      bp.Q.value = 5;
+      const g = audioCtx.createGain();
+      g.gain.value = 0.015;
+      src.connect(bp);
+      bp.connect(g);
+      g.connect(masterGain);
+      src.start();
+    }
+
+    bubbleInterval = setInterval(() => {
+      if (Math.random() < 0.4) makeBubble();
+    }, 200);
+  }
+
+  function toggleAudio() {
+    if (!audioEnabled) {
+      if (!audioCtx) initAudio();
+      audioCtx.resume();
+      audioEnabled = true;
+      masterGain.gain.linearRampToValueAtTime(1, audioCtx.currentTime + 3);
+      document.getElementById('btn-audio').classList.add('active');
+    } else {
+      audioEnabled = false;
+      masterGain.gain.linearRampToValueAtTime(0, audioCtx.currentTime + 1.5);
+      document.getElementById('btn-audio').classList.remove('active');
+    }
+  }
+
+  // ─── Calm Mode ───────────────────────────────────────────────
+  let calmMode = false;
+
+  function toggleCalm() {
+    calmMode = !calmMode;
+    document.getElementById('btn-calm').classList.toggle('active', calmMode);
+  }
+
+  // ─── Helpers ─────────────────────────────────────────────────
+  // Deterministic hash-based noise
+  function Noise(t) {
+    const x = Math.sin(t) * 43758.5453;
+    return x - Math.floor(x);
+  }
+
+  // Smooth noise interpolation
+  function SmoothNoise(t) {
+    const i = Math.floor(t);
+    const f = t - i;
+    const s = f * f * (3 - 2 * f); // smoothstep
+    return (1 - s) * Noise(i) + s * Noise(i + 1);
+  }
+
+  // ─── Main Render Loop ────────────────────────────────────────
+  let startTime = performance.now();
+  let lastTime = startTime;
+  let clockEl = document.getElementById('clock');
+
+  // ─── Draw Functions ──────────────────────────────────────────
+  function drawSky(ctx, w, h) {
+    // Night sky gradient
+    const grad = ctx.createLinearGradient(0, 0, 0, h * 0.5);
+    if (calmMode) {
+      grad.addColorStop(0, '#0a0e18');
+      grad.addColorStop(0.5, '#121a2a');
+      grad.addColorStop(1, '#0e1622');
+    } else {
+      grad.addColorStop(0, '#04060c');
+      grad.addColorStop(0.5, '#080e18');
+      grad.addColorStop(1, '#0a121a');
+    }
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+  }
+
+  function drawStars(ctx, time) {
+    const t = performance.now() * 0.001;
+    for (let i = 0; i < stars.length; i++) {
+      const s = stars[i];
+      const alpha = 0.3 + 0.7 * (0.5 + 0.5 * Math.sin(t * s.twinkleSpeed * 60 + s.phase));
+      ctx.fillStyle = `rgba(180, 200, 210, ${alpha.toFixed(2)})`;
+      ctx.fillRect(s.x, s.y, s.size, s.size);
+    }
+  }
+
+  function drawMoon(ctx, time) {
+    const t = performance.now() * 0.001;
+    const cx = window.innerWidth * 0.75;
+    const cy = window.innerHeight * 0.12;
+    const r = calmMode ? 25 : 18;
+
+    // Moon glow
+    const glow = ctx.createRadialGradient(cx, cy, 0, cx, cy, r * 6);
+    glow.addColorStop(0, `rgba(180, 195, 205, ${calmMode ? 0.15 : 0.08})`);
+    glow.addColorStop(0.5, `rgba(120, 140, 160, ${calmMode ? 0.04 : 0.01})`);
+    glow.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r * 6, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Moon disk
+    ctx.fillStyle = `rgba(200, 210, 220, ${calmMode ? 0.7 : 0.5})`;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Surface detail
+    ctx.fillStyle = `rgba(160, 175, 190, ${calmMode ? 0.3 : 0.15})`;
+    ctx.beginPath();
+    ctx.arc(cx - r * 0.3, cy - r * 0.2, r * 0.25, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(cx + r * 0.2, cy + r * 0.4, r * 0.15, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  function drawWaveLayer(ctx, layer, time, w, h) {
+    const step = 3; // coarser step for performance
+
+    ctx.beginPath();
+    ctx.moveTo(0, h);
+
+    for (let x = 0; x <= w; x += step) {
+      ctx.lineTo(x, waveYAtX(x, layer, time));
+    }
+    ctx.lineTo(w, h);
+    ctx.closePath();
+
+    const c = layer.color;
+    const alpha = 0.85 + layer.parallax * 0.15;
+    ctx.fillStyle = `rgba(${c[0]}, ${c[1]}, ${c[2]}, ${alpha})`;
+    ctx.fill();
+
+    // Surface highlight line
+    ctx.strokeStyle = `rgba(${c[0] + 10}, ${c[1] + 15}, ${c[2] + 20}, ${0.3 + layer.parallax * 0.3})`;
+    ctx.lineWidth = calmMode ? 0.5 : 1;
+    ctx.beginPath();
+    for (let x = 0; x <= w; x += step) {
+      const y = waveYAtX(x, layer, time);
+      if (x === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  }
+
+  function drawSonarBlip(ctx, time) {
+    const t = performance.now() * 0.001;
+    const cx = window.innerWidth * 0.5;
+    const cy = window.innerHeight * 0.45;
+    const r = 40 + Math.sin(t * 0.5) * 15;
+
+    // Sonar sweep circle
+    ctx.strokeStyle = `rgba(62, 200, 184, ${0.1 + Math.sin(t * 0.3) * 0.05})`;
+    ctx.lineWidth = 1;
+    ctx.setLineDash([4, 8]);
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Sonar arc
+    const arcAngle = (t * 0.4) % (Math.PI * 2);
+    ctx.strokeStyle = 'rgba(62, 200, 184, 0.3)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, arcAngle - 0.5, arcAngle);
+    ctx.stroke();
+
+    // Sonar blips (hydrophone returns)
+    const blips = Math.floor(3 + Noise(t * 0.7) * 3);
+    for (let i = 0; i < blips; i++) {
+      const angle = Noise(t * 0.3 + i * 7) * Math.PI * 2;
+      const dist = 20 + Noise(t * 0.2 + i * 3) * 30;
+      const bx = cx + Math.cos(angle) * dist;
+      const by = cy + Math.sin(angle) * dist;
+
+      const pulse = 0.3 + 0.7 * (0.5 + 0.5 * Math.sin(t * 2 + i * 1.5));
+      ctx.fillStyle = `rgba(62, 200, 184, ${pulse.toFixed(2)})`;
+      ctx.fillRect(bx - 1, by - 1, 3, 3);
+    }
+
+    // Center ring
+    ctx.strokeStyle = `rgba(62, 200, 184, ${0.15 + Math.sin(t * 0.8) * 0.1})`;
+    ctx.lineWidth = 0.5;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 12, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  function drawHydrophoneArray(ctx, time) {
+    const t = performance.now() * 0.001;
+    const leftX = 40;
+    const centerY = window.innerHeight * 0.5;
+    const spacing = (window.innerHeight * 0.5) / 12;
+
+    for (let i = 0; i < 12; i++) {
+      const y = centerY - spacing * 5.5 + i * spacing;
+      const activity = SmoothNoise(t * 2 + i * 3);
+
+      // Hydrophone line
+      ctx.fillStyle = `rgba(40, 80, 80, 0.4)`;
+      ctx.fillRect(leftX, y, 20, 2);
+
+      // Activity indicator
+      const width = 20 + activity * 40;
+      ctx.fillStyle = `rgba(62, 200, 184, ${0.1 + activity * 0.4})`;
+      ctx.fillRect(leftX + 20, y, width, 2);
+
+      // Channel label
+      if (i % 3 === 0) {
+        ctx.fillStyle = 'rgba(90, 110, 120, 0.6)';
+        ctx.font = '8px Courier New';
+        ctx.fillText(`CH${i.toString().padStart(2, '0')}`, leftX, y - 2);
+      }
+    }
+  }
+
+  function updateClock() {
+    const now = new Date();
+    clockEl.textContent = now.toISOString().substr(11, 8) + 'Z';
+  }
+
+  function updateNoiseFloor() {
+    const t = performance.now() * 0.001;
+    const base = -94.2 + Math.sin(t * 0.5) * 1.2 + Noise(t * 3) * 0.8;
+    document.getElementById('noise-floor').textContent = base.toFixed(1) + ' dB';
+  }
+
+  // ─── Main Loop ───────────────────────────────────────────────
+  function render() {
+    const now = performance.now();
+    waveTime += (now - lastTime) * 0.001;
+    lastTime = now;
+
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+
+    // Clear
+    mainCtx.clearRect(0, 0, w, h);
+    overlayCtx.clearRect(0, 0, w, h);
+
+    // Sky
+    drawSky(mainCtx, w, h);
+
+    // Stars
+    drawStars(mainCtx, waveTime);
+
+    // Moon
+    if (!calmMode) drawMoon(mainCtx, waveTime);
+
+    // Hydrophone array visualization (left side)
+    drawHydrophoneArray(mainCtx, waveTime);
+
+    // Sonar display (center)
+    drawSonarBlip(mainCtx, waveTime);
+
+    // Ocean layers
+    for (let i = 0; i < waveLayers.length; i++) {
+      drawWaveLayer(mainCtx, waveLayers[i], waveTime, w, h);
+    }
+
+    // Moon reflection in water
+    drawMoonReflection(mainCtx, waveTime, w, h);
+
+    // Waterfall
+    updateWaterfall();
+
+    // Update HUD
+    updateClock();
+    if (Math.floor(now / 500) !== Math.floor((now - 16) / 500)) {
+      updateNoiseFloor();
+      // Random signal count
+      document.getElementById('signal-count').textContent = 2 + Math.floor(Noise(waveTime * 0.5) * 3);
+    }
+
+    requestAnimationFrame(render);
+  }
+
+  function drawMoonReflection(ctx, time, w, h) {
+    const t = performance.now() * 0.001;
+    const moonX = w * 0.75;
+    const surfaceY = waveLayers.length > 0 ? waveLayers[0].baseY * h : h * 0.45;
+
+    // Reflection shimmer on water surface
+    const shimmerWidth = 60 + Math.sin(t * 0.7) * 20;
+    const shimmerAlpha = calmMode ? 0.12 : 0.06;
+
+    for (let y = surfaceY; y < surfaceY + 30; y += 4) {
+      const offsetX = Math.sin(y * 0.05 + t * 0.3) * 8;
+      const colW = 2 + Noise(y * 0.1 + t) * 3;
+      ctx.fillStyle = `rgba(180, 195, 210, ${shimmerAlpha})`;
+      ctx.fillRect(moonX - shimmerWidth / 2 + offsetX, y, colW, 1);
+    }
+  }
+
+  // ─── Init ────────────────────────────────────────────────────
+  const scrollerText = document.getElementById('scroller-text');
+  scrollerText.textContent = scrollerText.textContent + scrollerText.textContent;
+  initWaveLayers();
+  initStars();
+  initWaterfallImageData();
+  requestAnimationFrame(render);
+
+  // Clock update
+  setInterval(updateClock, 100);
+
+  // Event listeners
+  document.getElementById('btn-audio').addEventListener('click', toggleAudio);
+  document.getElementById('btn-calm').addEventListener('click', toggleCalm);
+
+  // Keyboard
+  document.addEventListener('keydown', (e) => {
+    if (e.code === 'Space') {
+      e.preventDefault();
+      toggleAudio();
+    }
+    if (e.code === 'KeyC') {
+      toggleCalm();
+    }
+  });
+})();
+</script>
+</body>
+</html>
